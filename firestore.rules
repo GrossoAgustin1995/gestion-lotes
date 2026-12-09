@@ -1,0 +1,12 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /campos/{c} {
+      allow read, update, delete: if request.auth != null && request.auth.token.email.lower() in resource.data.miembros;
+      allow create: if request.auth != null && request.auth.token.email.lower() in request.resource.data.miembros;
+      match /{sub}/{id} {
+        allow read, write: if request.auth != null && request.auth.token.email.lower() in get(/databases/$(database)/documents/campos/$(c)).data.miembros;
+      }
+    }
+  }
+}

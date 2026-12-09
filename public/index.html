@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Gestión de lotes</title>
+<meta name="theme-color" content="#24552a">
+<meta name="description" content="Campos, lotes, labores y costos en dólares, con rendimiento de indiferencia y ganancia estimada.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lotes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: práctico, de campo, números grandes y claros, nada de adornos.
+   IDEA: el cuaderno de márgenes del productor, con la calcomanía de la maquinaria.
+   PICTURE: la regla de rinde del lote: barra del rinde esperado contra la marca de indiferencia.
+   COLOUR and TYPE: verde lote, amarillo trigo de acento, tierra para texto; Barlow Condensed + Barlow.
+   LAYOUT: una columna para el pulgar, barra superior fija, hojas que suben desde abajo. */
+:root{color-scheme:light dark;
+--bg:light-dark(#f7f8f3,#12170f);--card:light-dark(#fff,#1b2217);--ink:light-dark(#1f2418,#eef1e6);--mute:light-dark(#5d6555,#a7b09b);
+--line:light-dark(#dfe3d5,#2d3627);--green:light-dark(#2e6b34,#5fae5f);--top:light-dark(#24552a,#1c3a1f);--wheat:#e8b93a;--red:light-dark(#b3361f,#ef7a5f);--soft:light-dark(#eef2e6,#232c1e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.big{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0}
+header{position:sticky;top:0;z-index:5;background:var(--top);color:#f4f6ee;display:flex;align-items:center;gap:8px;padding:10px max(4vw,12px);min-height:56px}
+header h1{font-size:24px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header button{background:transparent;color:inherit;border:1px solid #ffffff55}
+main{max-width:760px;margin:0 auto;padding:16px max(4vw,12px) 96px}
+button,select,input,textarea{font:inherit;font-size:16px}
+button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.pri{background:var(--green);border-color:var(--green);color:#fff;font-weight:600}
+button.dang{color:var(--red)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.row:focus-visible{outline:3px solid var(--wheat);outline-offset:2px}
+input,select,textarea{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+label{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}
+.row{display:flex;align-items:center;gap:12px;padding:14px 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;margin:10px 0;cursor:pointer;width:100%;text-align:left;min-height:64px}
+.row .t{flex:1}.row .t b{display:block;font-size:18px}.row small,.mute{color:var(--mute);font-size:14px}
+.dot{width:14px;height:14px;border-radius:50%;flex:none;background:var(--mute)}.dot.ok{background:var(--green)}.dot.bad{background:var(--red)}
+.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:12px 0}
+.kpi{background:var(--soft);border-radius:12px;padding:12px}.kpi span{display:block;font-size:13px;color:var(--mute)}.kpi b{font-family:"Barlow Condensed";font-size:28px;white-space:nowrap}
+.pos{color:var(--green)}.neg{color:var(--red)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.gauge{position:relative;height:64px;margin:46px 0 30px;background:var(--soft);border-radius:10px}
+.gauge .fill{position:absolute;inset:0 auto 0 0;border-radius:10px;background:var(--green);transition:width .3s}
+.gauge .fill.bad{background:var(--red)}
+.gauge .mk{position:absolute;top:-14px;bottom:-14px;width:4px;background:var(--wheat);transform:translateX(-2px)}
+.gauge .lb{position:absolute;font-size:13px;white-space:nowrap;transform:translateX(-50%)}
+.gauge .lt{top:-40px}.gauge .lbot{bottom:-30px}
+.hero{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px 16px}
+.hero .big{font-size:clamp(40px,11vw,56px)}
+table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{font-size:13px;color:var(--mute);font-weight:500}
+.mix{display:flex;height:14px;border-radius:7px;overflow:hidden;margin:8px 0 4px}
+.sim input[type=range]{padding:0;min-height:36px;accent-color:var(--green);border:0;background:none}
+.simv{display:flex;justify-content:space-between;font-size:14px}
+.sheet{position:fixed;inset:0;background:#0007;display:none;align-items:flex-end;justify-content:center;z-index:9}
+.sheet.on{display:flex}
+.sheet form{background:var(--bg);width:min(640px,100%);max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:18px 18px 28px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.seg{display:flex;gap:6px}.seg label{flex:1;margin:0;display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid var(--line);border-radius:10px;color:var(--ink);cursor:pointer}
+.seg input{position:absolute;opacity:0;width:1px}.seg input:checked+span{font-weight:600}.seg label:has(input:checked){background:var(--green);color:#fff;border-color:var(--green)}
+.status{font-size:12px;opacity:.85;white-space:nowrap}
+.empty{text-align:center;padding:28px 12px;color:var(--mute)}
+.fab{position:fixed;right:max(4vw,16px);bottom:20px;z-index:4;box-shadow:0 6px 18px #0004;border-radius:28px;min-height:52px;padding:0 20px}
+.warn{background:light-dark(#fff4d6,#3a3115);border-radius:10px;padding:10px 12px;font-size:14px}
+@media(max-width:600px){.two{grid-template-columns:1fr}table{font-size:14px}}
+@media(prefers-reduced-motion:reduce){.gauge .fill{transition:none}}
+
+.login{max-width:420px;margin:8vh auto;text-align:center}.login h2{font-size:40px;margin-bottom:8px}
+.login form{text-align:left}.or{margin:18px 0;color:var(--mute)}
+.chip{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin:8px 0;background:var(--card)}
+
+header{padding-top:max(10px,env(safe-area-inset-top))}
+</style>
+</head>
+<body>
+<header><button id="back" aria-label="Volver" hidden>‹</button><h1 id="ttl">Lotes</h1><span class="status" id="st"></span><button id="menu" hidden aria-label="Cuenta">Cuenta</button></header>
+<main id="app"><p class="empty">Cargando…</p></main>
+<div class="sheet" id="sheet"><form id="frm" novalidate></form></div>
+<input type="file" id="imp" accept="application/json,.json" hidden>
+<script type="module" src="app.js"></script>
+</body>
+</html>
