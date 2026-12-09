@@ -49,7 +49,12 @@ function startData() {
   }, err);
 }
 function stopData() { for (const k of Object.keys(subs)) { subs[k](); delete subs[k]; } S = { campos: {}, lotes: {}, labores: {} }; ready = false; }
-function err(e) { console.error(e); $('#st').textContent = 'Error al leer datos'; }
+function err(e) {
+  console.error(e); $('#st').textContent = 'Error al leer datos';
+  const perm = e && e.code === 'permission-denied';
+  $('#app').innerHTML = `<div class="login"><h2>No se pudieron leer los datos</h2><p class="mute">${perm ? 'La base de datos no dio permiso. Revisá que las reglas de seguridad de Firestore estén publicadas.' : 'Probá recargar la página.'}</p><p class="mute">Código: ${esc(e && (e.code || e.message) || 'desconocido')} · ${esc(me && me.email || '')}</p><div class="bar" style="justify-content:center"><button class="pri" onclick="location.reload()">Recargar</button></div></div>`;
+  fab.hidden = true;
+}
 const clean = o => JSON.parse(JSON.stringify(o));
 function put(kind, o) {
   S[kind][o.id] = o;
