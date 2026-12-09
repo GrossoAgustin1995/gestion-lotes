@@ -129,12 +129,33 @@ function inicio(camps) {
 }
 function campo(c) {
   const ls = lotesCamp(c.id);
-  return `<p class="mute">${esc(c.ubic || 'Sin ubicación')} · ${f0.format(n(c.sup))} ha totales · Campaña ${esc(camp)}</p>${resumen(ls)}
+  return `<p class="mute">${esc(c.ubic || 'Sin ubicación')} · ${f0.format(n(c.sup))} ha totales · Campaña ${esc(camp)}</p>${resumen(ls)}${campoGraf(ls)}
   ${ls.length ? ls.map(l => {
     const r = calc(l); const cls = r.gan == null ? '' : r.gan >= 0 ? 'ok' : 'bad';
     return `<button class="row" data-go="lote" data-id="${esc(l.id)}"><span class="dot ${cls}"></span><span class="t"><b>${esc(l.nombre)}</b><small>${esc(l.cultivo)} · ${f1.format(r.ha)} ha · ${usd(r.cha)}/ha</small></span><span class="num"><small>Indif. ${r.ri != null ? f2.format(r.ri) + ' t/ha' : 'sin precio'}</small><br><b class="${r.gan == null ? '' : r.gan < 0 ? 'neg' : 'pos'}">${r.gan == null ? '—' : usd(r.gan)}</b></span></button>`;
   }).join('') : `<div class="empty">No hay lotes en la campaña ${esc(camp)}.</div>`}
   <div class="bar"><button class="pri" data-act="nuevoLote">+ Lote</button><button data-go="precios" data-id="${esc(c.id)}">Precios y gastos</button><button data-go="compartir" data-id="${esc(c.id)}">Compartir</button><button data-act="editCampo">Editar campo</button></div>`;
+}
+function campoGraf(ls) {
+  if (!ls.length) return '';
+  let ha = 0, costo = 0, ing = 0, cIng = 0, falt = 0; const porTipo = {};
+  for (const l of ls) {
+    const r = calc(l); ha += r.ha; costo += r.costo;
+    for (const [t, v] of Object.entries(r.porTipo)) porTipo[t] = (porTipo[t] || 0) + v;
+    if (r.p && r.p.neto > 0 && r.rinde) { ing += r.rinde * r.p.neto * r.ha; cIng += r.costo; } else falt++;
+  }
+  const tipos = Object.entries(porTipo).sort((a, b) => b[1] - a[1]); const tot = costo || 1; const H = ha || 1;
+  const ok = ing >= cIng; const max = Math.max(ing, cIng, 1) * 1.15; const pct = v => Math.min(100, v / max * 100);
+  const gauge = ing ? `<div class="gauge" role="img" aria-label="Ingreso neto ${usd(ing / H)} por ha contra costo ${usd(cIng / H)} por ha">
+     <div class="fill ${ok ? '' : 'bad'}" style="width:${pct(ing)}%"></div><div class="mk" style="left:${pct(cIng)}%"></div>
+     <span class="lb lt" style="left:${Math.min(80, Math.max(20, pct(cIng)))}%">Costo <b>${usd(cIng / H)}/ha</b></span>
+     <span class="lb lbot" style="left:${Math.min(80, Math.max(20, pct(ing)))}%">Ingreso neto <b>${usd(ing / H)}/ha</b></span></div>
+     ${falt ? `<p class="mute">No entran en la barra ${falt} lote${falt === 1 ? '' : 's'} sin precio o sin rinde esperado.</p>` : ''}` : '<p class="warn">Cargá precios y rindes esperados para comparar ingreso contra costo.</p>';
+  return `<div class="card"><h3>Todo el campo en dólares</h3><p class="mute">Ingreso neto esperado de todos los lotes contra lo que cuestan, por hectárea.</p>${gauge}
+  ${tipos.length ? `<h3 style="margin-top:28px">En qué se va el costo</h3><div class="mix">${tipos.map(([t, v]) => `<span style="width:${v / tot * 100}%;background:${TCOL[t] || '#999'}" title="${esc(t)}"></span>`).join('')}</div>
+   <table><thead><tr><th>Rubro</th><th class="num">USD/ha</th><th class="num">USD total</th><th class="num">%</th></tr></thead><tbody>${tipos.map(([t, v]) => `<tr><td><span class="dot" style="display:inline-block;width:10px;height:10px;background:${TCOL[t] || '#999'}"></span> ${esc(t)}</td><td class="num">${f0.format(v / H)}</td><td class="num">${f0.format(v)}</td><td class="num">${f0.format(v / tot * 100)}%</td></tr>`).join('')}
+   <tr><td><b>Total</b></td><td class="num"><b>${f0.format(costo / H)}</b></td><td class="num"><b>${f0.format(costo)}</b></td><td></td></tr></tbody></table>` : ''}</div>
+  <h2 style="font-size:26px;margin-top:20px">Lotes</h2>`;
 }
 function lote(l) {
   const r0 = calc(l); const p0 = r0.p; const ha = r0.ha;
@@ -164,7 +185,7 @@ function loteRes(l) {
   return `<div class="hero"><div><span class="mute">Rendimiento de indiferencia</span><div class="big">${r.ri != null ? f2.format(r.ri) + ' t/ha' : '—'}</div><small class="mute">${r.ri != null ? f1.format(r.ri * 10) + ' qq/ha' : ''}</small></div>
   <div><span class="mute">Ganancia estimada</span><div class="big ${r.gan == null ? '' : ok ? 'pos' : 'neg'}">${r.gan == null ? '—' : usd(r.gan)}</div><small class="mute">${r.gan == null ? 'Cargá el rinde esperado' : usd(r.gan / (ha || 1)) + ' por ha'}</small></div></div>${g}
   <div class="kpis"><div class="kpi"><span>Costo total</span><b>${usd(r.costo)}</b></div><div class="kpi"><span>Costo por ha</span><b>${usd(r.cha)}</b></div><div class="kpi"><span>Precio neto</span><b>${r.p ? usd(r.p.neto) + '/t' : '—'}</b></div></div>
-  ${tipos.length ? `<h3 style="margin-top:18px">En qué se va el costo</h3><div class="mix">${tipos.map(([t, v]) => `<span style="width:${v / tot * 100}%;background:${TCOL[t] || '#999'}" title="${esc(t)}"></span>`).join('')}</div>
+  ${tipos.length ? `<h3 style="margin-top:28px">En qué se va el costo</h3><div class="mix">${tipos.map(([t, v]) => `<span style="width:${v / tot * 100}%;background:${TCOL[t] || '#999'}" title="${esc(t)}"></span>`).join('')}</div>
    <table><thead><tr><th>Rubro</th><th class="num">USD/ha</th><th class="num">Grano/ha</th><th class="num">%</th></tr></thead><tbody>${tipos.map(([t, v]) => `<tr><td><span class="dot" style="display:inline-block;width:10px;height:10px;background:${TCOL[t] || '#999'}"></span> ${esc(t)}</td><td class="num">${f0.format(v / (ha || 1))}</td><td class="num">${kg(v / (ha || 1))}</td><td class="num">${f0.format(v / tot * 100)}%</td></tr>`).join('')}
    <tr><td><b>Total</b></td><td class="num"><b>${f0.format(r.cha)}</b></td><td class="num"><b>${kg(r.cha)}</b></td><td></td></tr></tbody></table><p class="mute">Los kilos se calculan con el precio neto, así el total coincide con el rendimiento de indiferencia.</p>` : ''}`;
 }
