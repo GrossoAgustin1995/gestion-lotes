@@ -17,6 +17,22 @@ const hoy = () => { const d = new Date(); return d.getFullYear() + '-' + String(
 const campActual = () => { const d = new Date(), y = d.getFullYear() - (d.getMonth() < 6 ? 1 : 0); return y + '/' + String(y + 1).slice(2); };
 const fecha = s => { const [y, m, d] = String(s).split('-'); return d ? d + '/' + m + '/' + y.slice(2) : ''; };
 
+// Calculadora: acepta 12*85+3, 12x85, 1.200,50, etc.
+function evalExpr(v) {
+  let t = String(v ?? '').trim(); if (!t) return '';
+  t = t.replace(/[×xX]/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/\s/g, '');
+  if (/,/.test(t)) t = t.replace(/\.(?=\d{3}(\D|$))/g, '').replace(/,/g, '.');
+  if (!/^[0-9+\-*/().]+$/.test(t)) return null;
+  try { const r = Function('"use strict";return (' + t + ')')(); return isFinite(r) ? Math.round(r * 100) / 100 : null; } catch (_) { return null; }
+}
+const esExpr = v => /[+\-*/×x÷−(]/.test(String(v ?? '').replace(/^-/, ''));
+const CLASES = ['Insumo', 'Mano de obra'];
+function itemsDe(w) { return Array.isArray(w.items) && w.items.length ? w.items : [{ clase: 'Sin detalle', nombre: '', modo: w.modo || 'ha', monto: w.monto }]; }
+function costoLabor(w, ha) {
+  let ins = 0, mo = 0, otro = 0;
+  for (const it of itemsDe(w)) { const v = it.modo === 'ha' ? n(it.monto) * ha : n(it.monto); if (it.clase === 'Insumo') ins += v; else if (it.clase === 'Mano de obra') mo += v; else otro += v; }
+  return { ins, mo, otro, total: ins + mo + otro };
+}
 let S = { campos: {}, lotes: {}, labores: {} };
 let camp = localStorage.getItem('camp') || '', view = { v: 'inicio' }, sim = null, me = null, fs = null, auth = null, ready = false;
 const subs = {};
@@ -73,11 +89,11 @@ function alertBox(t) { const m = $('#msg'); if (m) m.textContent = t; else $('#s
 function precio(campoId, cult, p) { const c = (S.campos[campoId]?.precios || {})[cult] || {}; const pr = p ?? n(c.precio); if (!pr) return null; const neto = pr - n(c.flete) - pr * n(c.com) / 100 - n(c.otros); return { pr, neto }; }
 function calc(l, o = {}) {
   const labs = Object.values(S.labores).filter(w => w.lote === l.id).sort((a, b) => a.fecha < b.fecha ? -1 : 1);
-  const ha = n(l.ha); const costo = labs.reduce((s, w) => s + (w.modo === 'ha' ? n(w.monto) * ha : n(w.monto)), 0);
+  const ha = n(l.ha); let ins = 0, mo = 0; const costo = labs.reduce((s, w) => { const c = costoLabor(w, ha); ins += c.ins; mo += c.mo; return s + c.total; }, 0);
   const cha = ha ? costo / ha : 0; const p = precio(l.campo, l.cultivo, o.precio); const rinde = o.rinde ?? (n(l.rindeReal) || n(l.rindeEsp));
   const ri = p && p.neto > 0 ? cha / p.neto : null; const gan = ri != null && rinde ? (rinde - ri) * p.neto * ha : null;
-  const porTipo = {}; for (const w of labs) { const v = w.modo === 'ha' ? n(w.monto) * ha : n(w.monto); porTipo[w.tipo] = (porTipo[w.tipo] || 0) + v; }
-  return { labs, ha, costo, cha, p, rinde, ri, gan, porTipo, real: !!n(l.rindeReal) };
+  const porTipo = {}; for (const w of labs) { const v = costoLabor(w, ha).total; porTipo[w.tipo] = (porTipo[w.tipo] || 0) + v; }
+  return { labs, ha, costo, cha, p, rinde, ri, gan, porTipo, ins, mo, real: !!n(l.rindeReal) };
 }
 const lotesCamp = cid => Object.values(S.lotes).filter(l => (!cid || l.campo === cid) && (!camp || l.campana === camp)).sort((a, b) => String(a.nombre).localeCompare(b.nombre, 'es', { numeric: true }));
 
@@ -166,7 +182,7 @@ function lote(l) {
     <label for="sr">Rinde</label><input type="range" id="sr" min="0" max="${Math.max(2, (r0.rinde || r0.ri || 3) * 2).toFixed(1)}" step="0.05" value="${(r0.rinde || 0).toFixed(2)}"><div class="simv"><span id="srv">${f2.format(r0.rinde || 0)} t/ha</span><span class="mute">cargado: ${f2.format(r0.rinde || 0)}</span></div>
     <div class="bar"><button data-act="simReset">Volver a los valores cargados</button></div></details>` : ''}</div>
   <h2 style="font-size:26px;margin-top:20px">Labores</h2>
-  ${r0.labs.length ? r0.labs.slice().reverse().map(w => { const v = w.modo === 'ha' ? n(w.monto) * ha : n(w.monto); return `<button class="row" data-act="editLabor" data-id="${esc(w.id)}"><span class="dot" style="background:${TCOL[w.tipo] || '#999'}"></span><span class="t"><b>${esc(w.tipo)}${w.desc ? ' · ' + esc(w.desc) : ''}</b><small>${fecha(w.fecha)} · ${esc(w.quien || 'Propio')}${w.notas ? ' · ' + esc(w.notas) : ''}</small></span><span class="num"><b>${usd(v)}</b><br><small>${usd(v / (ha || 1))}/ha</small></span></button>`; }).join('') : '<p class="empty">Sin labores cargadas.</p>'}
+  ${r0.labs.length ? r0.labs.slice().reverse().map(w => { const c = costoLabor(w, ha); const v = c.total; const its = Array.isArray(w.items) ? w.items : []; return `<button class="row" data-act="editLabor" data-id="${esc(w.id)}"><span class="dot" style="background:${TCOL[w.tipo] || '#999'}"></span><span class="t"><b>${esc(w.tipo)}${w.desc ? ' · ' + esc(w.desc) : ''}</b><small>${fecha(w.fecha)} · ${esc(w.quien || 'Propio')}${w.notas ? ' · ' + esc(w.notas) : ''}</small>${its.length ? `<small class="its">${its.map(it => esc((it.nombre || it.clase) + ' ' + usd(it.modo === 'ha' ? n(it.monto) * ha : n(it.monto)))).join(' · ')}</small>` : ''}</span><span class="num"><b>${usd(v)}</b><br><small>${usd(v / (ha || 1))}/ha</small></span></button>`; }).join('') : '<p class="empty">Sin labores cargadas.</p>'}
   <div class="bar"><button data-act="editLote">Editar lote</button></div>`;
 }
 function loteRes(l) {
@@ -184,7 +200,7 @@ function loteRes(l) {
   const tipos = Object.entries(r.porTipo).sort((a, b) => b[1] - a[1]); const tot = r.costo || 1;
   return `<div class="hero"><div><span class="mute">Rendimiento de indiferencia</span><div class="big">${r.ri != null ? f2.format(r.ri) + ' t/ha' : '—'}</div><small class="mute">${r.ri != null ? f1.format(r.ri * 10) + ' qq/ha' : ''}</small></div>
   <div><span class="mute">Ganancia estimada</span><div class="big ${r.gan == null ? '' : ok ? 'pos' : 'neg'}">${r.gan == null ? '—' : usd(r.gan)}</div><small class="mute">${r.gan == null ? 'Cargá el rinde esperado' : usd(r.gan / (ha || 1)) + ' por ha'}</small></div></div>${g}
-  <div class="kpis"><div class="kpi"><span>Costo total</span><b>${usd(r.costo)}</b></div><div class="kpi"><span>Costo por ha</span><b>${usd(r.cha)}</b></div><div class="kpi"><span>Precio neto</span><b>${r.p ? usd(r.p.neto) + '/t' : '—'}</b></div></div>
+  <div class="kpis"><div class="kpi"><span>Costo total</span><b>${usd(r.costo)}</b></div><div class="kpi"><span>Costo por ha</span><b>${usd(r.cha)}</b></div><div class="kpi"><span>Precio neto</span><b>${r.p ? usd(r.p.neto) + '/t' : '—'}</b></div>${r.ins || r.mo ? `<div class="kpi"><span>Insumos por ha</span><b>${usd(r.ins / (ha || 1))}</b></div><div class="kpi"><span>Mano de obra por ha</span><b>${usd(r.mo / (ha || 1))}</b></div>` : ''}</div>
   ${tipos.length ? `<h3 style="margin-top:28px">En qué se va el costo</h3><div class="mix">${tipos.map(([t, v]) => `<span style="width:${v / tot * 100}%;background:${TCOL[t] || '#999'}" title="${esc(t)}"></span>`).join('')}</div>
    <table><thead><tr><th>Rubro</th><th class="num">USD/ha</th><th class="num">Grano/ha</th><th class="num">%</th></tr></thead><tbody>${tipos.map(([t, v]) => `<tr><td><span class="dot" style="display:inline-block;width:10px;height:10px;background:${TCOL[t] || '#999'}"></span> ${esc(t)}</td><td class="num">${f0.format(v / (ha || 1))}</td><td class="num">${kg(v / (ha || 1))}</td><td class="num">${f0.format(v / tot * 100)}%</td></tr>`).join('')}
    <tr><td><b>Total</b></td><td class="num"><b>${f0.format(r.cha)}</b></td><td class="num"><b>${kg(r.cha)}</b></td><td></td></tr></tbody></table><p class="mute">Los kilos se calculan con el precio neto, así el total coincide con el rendimiento de indiferencia.</p>` : ''}`;
@@ -209,31 +225,75 @@ function compartir(c) {
 // ---------- formularios ----------
 let onSave = null, onDel = null;
 function sheet(title, fields, save, delFn) {
-  const F = $('#frm'); onSave = save; onDel = delFn;
+  const F = $('#frm'); onSave = save; onDel = delFn; closeCalc(); delete F.dataset.items;
   F.innerHTML = `<h2 style="font-size:26px">${esc(title)}</h2>` + fields.map(f => {
     if (f.seg) return `<label>${esc(f.label)}</label><div class="seg" role="radiogroup">${f.seg.map(([v, t]) => `<label><input type="radio" name="${f.k}" value="${esc(v)}" ${String(f.v) === v ? 'checked' : ''}><span>${esc(t)}</span></label>`).join('')}</div>`;
     const id = 'f_' + f.k; const lab = `<label for="${id}">${esc(f.label)}</label>`;
     if (f.opts) return lab + `<select id="${id}" name="${f.k}">${f.opts.map(o => { const [v, t] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${String(f.v) === String(v) ? 'selected' : ''}>${esc(t)}</option>`; }).join('')}</select>`;
     if (f.area) return lab + `<textarea id="${id}" name="${f.k}" rows="2">${esc(f.v)}</textarea>`;
-    return lab + `<input id="${id}" name="${f.k}" type="${f.type || 'text'}" ${f.type === 'number' ? 'inputmode="decimal" step="any"' : ''} value="${esc(f.v ?? '')}" placeholder="${esc(f.ph || '')}" ${f.req ? 'required' : ''}>`;
+    if (f.type === 'number') return lab + calcField(id, f.k, f.v, f.ph, f.req);
+    return lab + `<input id="${id}" name="${f.k}" type="${f.type || 'text'}" value="${esc(f.v ?? '')}" placeholder="${esc(f.ph || '')}" ${f.req ? 'required' : ''}>`;
   }).join('') + `<p id="ferr" class="neg" role="alert"></p><div class="bar"><button class="pri" type="submit">Guardar</button><button type="button" data-act="cerrar">Cancelar</button>${delFn ? '<button type="button" class="dang" data-act="borrar">Borrar</button>' : ''}</div>`;
   $('#sheet').classList.add('on'); setTimeout(() => F.querySelector('input,select')?.focus(), 50);
 }
-const close = () => $('#sheet').classList.remove('on');
+const close = () => { closeCalc(); $('#sheet').classList.remove('on'); delete $('#frm').dataset.items; };
 $('#frm').addEventListener('submit', e => {
   e.preventDefault(); const F = e.target; const o = {};
-  for (const el of F.elements) { if (!el.name) continue; if (el.type === 'radio') { if (el.checked) o[el.name] = el.value; } else o[el.name] = el.value.trim(); }
-  for (const el of F.querySelectorAll('[required]')) if (!el.value.trim()) { $('#ferr').textContent = 'Completá: ' + F.querySelector(`label[for="${el.id}"]`).textContent; el.focus(); return; }
+  for (const el of F.elements) { if (!el.name || el.closest('#items')) continue; if (el.type === 'radio') { if (el.checked) o[el.name] = el.value; } else o[el.name] = el.value.trim(); }
+  for (const el of F.querySelectorAll('[required]')) if (!el.value.trim()) { $('#ferr').textContent = 'Completá: ' + (F.querySelector(`label[for="${el.id}"]`)?.textContent || 'un dato'); el.focus(); return; }
+  for (const el of F.querySelectorAll('input.calc[name]')) { if (el.closest('#items')) continue; const r = evalExpr(el.value); if (r === null) { $('#ferr').textContent = 'Revisá la cuenta: ' + el.value; el.focus(); return; } o[el.name] = r === '' ? '' : String(r); }
+  if (F.dataset.items) { const it = leerItems(F); if (it === null) return; o.items = it; }
   onSave(o); close(); sim = null; render();
 });
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') close(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
 
+let itemN = 0;
+function itemHtml(it) {
+  const k = 'it' + (itemN++);
+  return `<div class="item card" style="padding:12px"><div class="two"><div><label for="${k}c">Tipo</label><select id="${k}c" name="i_clase">${CLASES.map(c => `<option ${c === it.clase ? 'selected' : ''}>${c}</option>`).join('')}</select></div><div><label for="${k}n">Producto o trabajo</label><input id="${k}n" name="i_nombre" value="${esc(it.nombre)}" placeholder="${it.clase === 'Mano de obra' ? 'Ej. Sembradora contratista' : 'Ej. Semilla DM 46'}"></div></div>
+  <div class="seg" role="radiogroup" style="margin-top:10px">${[['ha', 'Por hectárea'], ['total', 'Total del lote']].map(([v, t]) => `<label><input type="radio" name="${k}m" data-i="modo" value="${v}" ${(it.modo || 'ha') === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+  <label for="${k}v">Importe en US$</label>${calcField(k + 'v', 'i_monto', it.expr || it.monto, 'Ej. 12x85')}
+  <div class="bar" style="margin:8px 0 0"><button type="button" class="dang" data-act="delItem">Quitar</button></div></div>`;
+}
+function leerItems(F) {
+  const out = [];
+  for (const d of F.querySelectorAll('#items .item')) {
+    const nombre = d.querySelector('[name=i_nombre]').value.trim(); const raw = d.querySelector('[name=i_monto]').value.trim();
+    if (!nombre && !raw) continue;
+    const v = evalExpr(raw); if (v === null || v === '') { $('#ferr').textContent = 'Revisá el importe de ' + (nombre || 'un renglón'); d.querySelector('[name=i_monto]').focus(); return null; }
+    const it = { clase: d.querySelector('[name=i_clase]').value, nombre, modo: d.querySelector('[data-i=modo]:checked')?.value || 'ha', monto: String(v) };
+    if (esExpr(raw)) it.expr = raw; out.push(it);
+  }
+  if (!out.length) { $('#ferr').textContent = 'Cargá al menos un insumo o una mano de obra.'; return null; }
+  return out;
+}
+function totItems() {
+  const t = $('#itot'); if (!t) return; const l = S.lotes[view.id]; const ha = n(l?.ha);
+  let tot = 0; for (const d of document.querySelectorAll('#items .item')) { const v = evalExpr(d.querySelector('[name=i_monto]').value) || 0; tot += d.querySelector('[data-i=modo]:checked')?.value === 'ha' ? v * ha : v; }
+  t.textContent = 'Total de la labor: ' + usd(tot) + (ha ? ' · ' + usd(tot / ha) + ' por ha' : '');
+}
+// Campo numérico con calculadora
+function calcField(id, name, v, ph, req) {
+  return `<div class="cf"><input id="${id}" name="${name}" class="calc" type="text" inputmode="decimal" autocomplete="off" value="${esc(v ?? '')}" placeholder="${esc(ph || '')}" ${req ? 'required' : ''}><button type="button" class="cbtn" data-act="calcOpen" data-id="${id}" aria-label="Abrir calculadora">Calc</button></div><small class="cres" data-for="${id}"></small>`;
+}
+let calcEl = null;
+function calcKey(k) {
+  if (!calcEl) return; let v = calcEl.value;
+  if (k === 'C') v = ''; else if (k === '←') v = v.slice(0, -1); else if (k === '=') { const r = evalExpr(v); if (r !== null) v = String(r).replace('.', ','); } else if (k === 'ok') { const r = evalExpr(v); if (r !== null && r !== '') v = String(r).replace('.', ','); const el = calcEl; el.value = v; closeCalc(); el.dispatchEvent(new Event('input', { bubbles: true })); return; } else v += k;
+  calcEl.value = v; calcEl.dispatchEvent(new Event('input', { bubbles: true }));
+}
+function closeCalc() { $('#kpad')?.remove(); if (calcEl) calcEl.removeAttribute('inputmode'), calcEl.setAttribute('inputmode', 'decimal'); calcEl = null; }
+function openCalc(id) {
+  closeCalc(); calcEl = document.getElementById(id); if (!calcEl) return; calcEl.setAttribute('inputmode', 'none'); calcEl.blur();
+  const keys = ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', '0', ',', '←', '+', 'C', '(', ')', '='];
+  calcEl.closest('.cf').nextElementSibling.insertAdjacentHTML('afterend', `<div id="kpad" class="kpad">${keys.map(k => `<button type="button" data-act="kp" data-id="${k}" class="${'÷×−+='.includes(k) ? 'op' : ''}">${k}</button>`).join('')}<button type="button" class="pri" data-act="kp" data-id="ok" style="grid-column:span 4">Listo</button></div>`);
+}
 const A = {
   google: async () => { try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch (e) { alertBox(authMsg(e)); } },
   nuevoCampo: () => A.editCampo(null, {}),
   editCampo: (_, c) => {
-    c = c || S.campos[view.id];
+    c = c && !(c instanceof Element) ? c : S.campos[view.id];
     sheet(c.id ? 'Editar campo' : 'Nuevo campo', [{ k: 'nombre', label: 'Nombre', v: c.nombre, req: 1 }, { k: 'ubic', label: 'Ubicación', v: c.ubic, ph: 'Partido o paraje' }, { k: 'sup', label: 'Superficie total (ha)', type: 'number', v: c.sup }],
       o => {
         const otro = Object.values(S.campos).find(x => x.precios);
@@ -243,7 +303,7 @@ const A = {
   },
   nuevoLote: () => A.editLote(null, { campo: view.id, campana: camp, cultivo: 'Soja' }),
   editLote: (_, l) => {
-    l = l || S.lotes[view.id];
+    l = l && !(l instanceof Element) ? l : S.lotes[view.id];
     sheet(l.id ? 'Editar lote' : 'Nuevo lote', [{ k: 'nombre', label: 'Número o nombre', v: l.nombre, req: 1 }, { k: 'ha', label: 'Hectáreas', type: 'number', v: l.ha, req: 1 }, { k: 'campana', label: 'Campaña', v: l.campana, ph: '2026/27' }, { k: 'cultivo', label: 'Cultivo', v: l.cultivo, opts: CULT }, { k: 'rindeEsp', label: 'Rinde esperado (t/ha)', type: 'number', v: l.rindeEsp, ph: 'Ej. 3,2' }, { k: 'rindeReal', label: 'Rinde real de cosecha (t/ha, opcional)', type: 'number', v: l.rindeReal }],
       o => { const x = Object.assign({}, l, o, { id: l.id || uid() }); put('lotes', x); camp = x.campana || camp; if (!l.id) view = { v: 'lote', id: x.id }; },
       l.id && (() => { A._delLote(l.id); view = { v: 'campo', id: l.campo }; }));
@@ -251,10 +311,17 @@ const A = {
   _delLote: id => { for (const w of Object.values(S.labores).filter(w => w.lote === id)) del('labores', w.id); del('lotes', id); },
   nuevaLabor: () => A.editLabor(null, { lote: view.id, campo: S.lotes[view.id].campo, fecha: hoy(), tipo: 'Siembra', modo: 'ha', quien: 'Propio' }),
   editLabor: (id, w) => {
-    w = w || S.labores[id];
-    sheet(w.id ? 'Editar labor' : 'Cargar labor', [{ k: 'tipo', label: 'Tipo', v: w.tipo, opts: TIPOS }, { k: 'fecha', label: 'Fecha', type: 'date', v: w.fecha, req: 1 }, { k: 'desc', label: 'Descripción e insumos', v: w.desc, ph: 'Ej. Glifosato 2 l/ha + 2,4-D' }, { k: 'modo', label: 'El costo es', v: w.modo, seg: [['ha', 'Por hectárea'], ['total', 'Total del lote']] }, { k: 'monto', label: 'Costo en US$', type: 'number', v: w.monto, req: 1 }, { k: 'quien', label: 'Quién la hizo', v: w.quien, seg: [['Propio', 'Propio'], ['Contratista', 'Contratista']] }, { k: 'notas', label: 'Notas', v: w.notas, area: 1 }],
-      o => put('labores', Object.assign({}, w, o, { id: w.id || uid() })), w.id && (() => del('labores', w.id)));
+    w = w && !(w instanceof Element) ? w : S.labores[id];
+    const its = Array.isArray(w.items) && w.items.length ? w.items : w.id ? [{ clase: 'Insumo', nombre: w.desc || '', modo: w.modo || 'ha', monto: w.monto }] : [{ clase: 'Insumo', nombre: '', modo: 'ha', monto: '' }, { clase: 'Mano de obra', nombre: '', modo: 'ha', monto: '' }];
+    sheet(w.id ? 'Editar labor' : 'Cargar labor', [{ k: 'tipo', label: 'Tipo', v: w.tipo, opts: TIPOS }, { k: 'fecha', label: 'Fecha', type: 'date', v: w.fecha, req: 1 }, { k: 'desc', label: 'Descripción', v: w.desc, ph: 'Ej. Siembra soja 1ra' }, { k: 'quien', label: 'Quién la hizo', v: w.quien, seg: [['Propio', 'Propio'], ['Contratista', 'Contratista']] }, { k: 'notas', label: 'Notas', v: w.notas, area: 1 }],
+      o => { const x = Object.assign({}, w, o, { id: w.id || uid() }); delete x.modo; delete x.monto; put('labores', x); }, w.id && (() => del('labores', w.id)));
+    const F = $('#frm'); F.dataset.items = '1';
+    F.querySelector('[name=notas]').closest('textarea').insertAdjacentHTML('afterend', `<h3 style="margin-top:18px">Insumos y mano de obra</h3><p class="mute">Cada renglón puede ir por hectárea o por el total del lote. En el importe podés hacer cuentas, por ejemplo 12x85 (12 bolsas a 85 dólares).</p><div id="items">${its.map(itemHtml).join('')}</div><div class="bar"><button type="button" data-act="addItem" data-id="Insumo">+ Insumo</button><button type="button" data-act="addItem" data-id="Mano de obra">+ Mano de obra</button></div><p class="mute" id="itot"></p>`);
+    totItems();
   },
+  addItem: c => { $('#items').insertAdjacentHTML('beforeend', itemHtml({ clase: c, nombre: '', modo: 'ha', monto: '' })); totItems(); $('#items .item:last-child input[name=i_nombre]').focus(); },
+  delItem: (_, t) => { t.closest('.item').remove(); totItems(); },
+  kp: (k, t) => calcKey(k),
   editPrecio: k => {
     const c = S.campos[view.id]; const p = (c.precios || {})[k] || {};
     sheet('Precio de ' + k, [{ k: 'precio', label: 'Precio del día (US$/t)', type: 'number', v: p.precio }, { k: 'flete', label: 'Flete (US$/t)', type: 'number', v: p.flete }, { k: 'com', label: 'Comisiones (% del precio)', type: 'number', v: p.com }, { k: 'otros', label: 'Secada y otros gastos (US$/t)', type: 'number', v: p.otros }],
@@ -263,6 +330,7 @@ const A = {
   quitar: e => { const c = S.campos[view.id]; put('campos', { ...c, miembros: (c.miembros || []).filter(x => x !== e) }); render(); },
   copiarLink: async () => { try { await navigator.clipboard.writeText(location.origin + location.pathname); alertBox('Enlace copiado.'); } catch (_) { alertBox('No se pudo copiar; copialo a mano.'); } },
   cerrar: close,
+  calcOpen: id => openCalc(id),
   borrar: () => { const b = $('#frm [data-act=borrar]'); if (b.dataset.sure) { onDel(); close(); render(); } else { b.dataset.sure = 1; b.textContent = 'Tocá de nuevo para borrar'; } },
   simReset: () => { sim = null; const y = scrollY; render(); scrollTo(0, y); },
   exportar: () => {
@@ -298,10 +366,12 @@ $('#imp').onchange = async e => {
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-go],[data-act]'); if (!t) return;
   if (t.dataset.go) { go({ v: t.dataset.go, id: t.dataset.id }); return; }
-  const f = A[t.dataset.act]; if (f) f(t.dataset.id);
+  const f = A[t.dataset.act]; if (f) f(t.dataset.id, t);
 });
-document.addEventListener('change', e => { if (e.target.id === 'camp') { camp = e.target.value; try { localStorage.setItem('camp', camp); } catch (_) { } render(); } });
+document.addEventListener('change', e => { if (e.target.dataset?.i === 'modo') totItems(); if (e.target.id === 'camp') { camp = e.target.value; try { localStorage.setItem('camp', camp); } catch (_) { } render(); } });
 document.addEventListener('input', e => {
+  if (e.target.classList?.contains('calc')) { const r = evalExpr(e.target.value); const c = document.querySelector(`.cres[data-for="${e.target.id}"]`); if (c) c.textContent = esExpr(e.target.value) ? (r === null || r === '' ? 'Cuenta incompleta' : '= ' + f2.format(r)) : ''; totItems(); }
+  if (e.target.dataset?.i === 'modo') totItems();
   if (e.target.id === 'sp' || e.target.id === 'sr') {
     const l = S.lotes[view.id]; sim = { precio: n($('#sp').value), rinde: n($('#sr').value) };
     $('#spv').textContent = 'US$ ' + f0.format(sim.precio) + '/t'; $('#srv').textContent = f2.format(sim.rinde) + ' t/ha'; $('#res').innerHTML = loteRes(l);
