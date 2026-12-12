@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, query, where, onSnapshot, setDoc, deleteDoc } from 'firebase/firestore';
+import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserPopupRedirectResolver, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, query, where, onSnapshot, setDoc, deleteDoc, waitForPendingWrites } from 'firebase/firestore';
 import cfg from './firebase-config.js';
 
 const CULT = ['Soja', 'Maíz', 'Trigo', 'Girasol', 'Sorgo', 'Cebada'];
@@ -34,19 +34,30 @@ function costoLabor(w, ha) {
   return { ins, mo, otro, total: ins + mo + otro };
 }
 let S = { campos: {}, lotes: {}, labores: {} };
-let camp = localStorage.getItem('camp') || '', view = { v: 'inicio' }, sim = null, me = null, fs = null, auth = null, ready = false;
+let camp = localStorage.getItem('camp') || '', view = { v: 'inicio' }, sim = null, me = null, fs = null, auth = null, ready = false, authKnown = false, pend = 0;
+// último usuario que entró en este equipo: sirve para no mostrar la pantalla de ingreso mientras se abre la cuenta guardada sin señal
+const lastUser = () => { try { return localStorage.getItem('lastUser') || ''; } catch (_) { return ''; } };
 const subs = {};
 
 // ---------- Firebase ----------
 function setStatus() {
-  const off = !navigator.onLine;
-  $('#st').textContent = !me ? '' : off ? 'Sin señal: se sube al volver' : 'Sincronizado';
+  const off = !navigator.onLine, st = $('#st');
+  st.classList.toggle('off', off);
+  if (!me) { st.textContent = off ? 'Sin señal' : ''; return; }
+  st.textContent = off ? (pend ? 'Sin señal · por subir' : 'Sin señal') : pend ? 'Por subir…' : 'Sincronizado';
 }
-addEventListener('online', setStatus); addEventListener('offline', setStatus);
+// Firestore guarda el cambio en el teléfono al instante; la promesa se cumple recién cuando llega al servidor
+function track(p) { pend++; setStatus(); return p.finally(() => { pend--; setStatus(); }); }
+function onNet() { setStatus(); const w = $('#offw'); if (w) w.hidden = navigator.onLine; if (!me && !authKnown) render(); }
+addEventListener('online', onNet); addEventListener('offline', onNet);
 
 function startData() {
   const email = me.email.toLowerCase();
   const q = query(collection(fs, 'campos'), where('miembros', 'array-contains', email));
+  // si en el teléfono todavía no hay nada guardado y no hay señal, no quedarse en "Cargando…"
+  setTimeout(() => { if (me && !ready && subs.campos) { ready = true; render(); } }, 4000);
+  // cambios cargados sin señal en otra apertura de la app que todavía no llegaron al servidor
+  track(waitForPendingWrites(fs)).catch(() => { });
   subs.campos = onSnapshot(q, snap => {
     const seen = new Set();
     for (const d of snap.docs) {
@@ -76,12 +87,12 @@ function put(kind, o) {
   S[kind][o.id] = o;
   const { id, ...body } = o;
   const ref = kind === 'campos' ? doc(fs, 'campos', id) : doc(fs, 'campos', o.campo, kind, id);
-  setDoc(ref, clean(body)).catch(e => { console.error(e); alertBox('No se pudo guardar: ' + (e.code || e.message)); });
+  track(setDoc(ref, clean(body))).catch(e => { console.error(e); alertBox('No se pudo guardar: ' + (e.code || e.message)); });
 }
 function del(kind, id) {
   const o = S[kind][id]; if (!o) return; delete S[kind][id];
   const ref = kind === 'campos' ? doc(fs, 'campos', id) : doc(fs, 'campos', o.campo, kind, id);
-  deleteDoc(ref).catch(e => console.error(e));
+  track(deleteDoc(ref)).catch(e => console.error(e));
 }
 function alertBox(t) { const m = $('#msg'); if (m) m.textContent = t; else $('#st').textContent = t; }
 
@@ -105,6 +116,7 @@ function render() {
   const a = $('#app');
   $('#menu').hidden = !me;
   if (!cfg || !cfg.apiKey) { $('#ttl').textContent = 'Lotes'; a.innerHTML = '<div class="login"><h2>Falta configurar</h2><p class="mute">Todavía no se cargaron los datos del proyecto de Firebase.</p></div>'; fab.hidden = true; return; }
+  if (!me && !authKnown) { $('#back').hidden = true; fab.hidden = true; a.innerHTML = `<p class="empty">${lastUser() ? 'Abriendo tu cuenta' + (navigator.onLine ? '' : ' sin señal') + '…' : 'Cargando…'}</p>`; return; }
   if (!me) { $('#back').hidden = true; fab.hidden = true; $('#ttl').textContent = 'Lotes'; if (!a.querySelector('.login')) a.innerHTML = login(); return; }
   if (!ready) { a.innerHTML = '<p class="empty">Cargando tus campos…</p>'; fab.hidden = true; return; }
   const camps = [...new Set([campActual(), ...Object.values(S.lotes).map(l => l.campana).filter(Boolean)])].sort().reverse();
@@ -124,6 +136,7 @@ function login() {
   return `<div class="login"><h2>Gestión de lotes</h2><p class="mute">Campos, lotes, labores y costos. Rendimiento de indiferencia y ganancia de cada lote.</p>
   <button class="pri" data-act="google" style="width:100%">Entrar con Google</button>
   <p class="or">o con correo y contraseña</p>
+  <p class="warn" id="offw"${navigator.onLine ? ' hidden' : ''}>Sin señal. La primera vez hay que entrar con señal; después la app abre y guarda datos aunque no haya conexión.</p>
   <form id="lg"><label for="lg_e">Correo</label><input id="lg_e" type="email" autocomplete="email" required><label for="lg_p">Contraseña</label><input id="lg_p" type="password" autocomplete="current-password" minlength="6" required>
   <div class="bar"><button class="pri" type="submit" name="in">Ingresar</button><button type="submit" name="up">Crear cuenta</button></div></form><p id="msg" class="neg" role="alert"></p></div>`;
 }
@@ -290,7 +303,7 @@ function openCalc(id) {
   calcEl.closest('.cf').nextElementSibling.insertAdjacentHTML('afterend', `<div id="kpad" class="kpad">${keys.map(k => `<button type="button" data-act="kp" data-id="${k}" class="${'÷×−+='.includes(k) ? 'op' : ''}">${k}</button>`).join('')}<button type="button" class="pri" data-act="kp" data-id="ok" style="grid-column:span 4">Listo</button></div>`);
 }
 const A = {
-  google: async () => { try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch (e) { alertBox(authMsg(e)); } },
+  google: async () => { try { await signInWithPopup(auth, new GoogleAuthProvider(), browserPopupRedirectResolver); } catch (e) { alertBox(authMsg(e)); } },
   nuevoCampo: () => A.editCampo(null, {}),
   editCampo: (_, c) => {
     c = c && !(c instanceof Element) ? c : S.campos[view.id];
@@ -400,11 +413,31 @@ function authMsg(e) {
 $('#menu').onclick = () => sheet('Cuenta', [], () => { }, null) || ($('#frm h2').insertAdjacentHTML('afterend', `<p>${esc(me.email)}</p><div class="bar"><button type="button" class="dang" id="salir">Salir</button></div>`), $('#salir').onclick = async () => { close(); stopData(); await signOut(auth); });
 
 // ---------- arranque ----------
+// Con señal débil el teléfono "tiene internet" pero los pedidos quedan colgados. Al abrir, Firebase renueva el
+// token y revisa la cuenta guardada, y espera hasta 30 s cada cosa antes de dejar entrar. Mientras la app abre,
+// cortamos esos dos pedidos a los pocos segundos: Firebase lo toma como "sin red", entra con la cuenta guardada
+// y reintenta solo cuando vuelve la señal. Ya adentro, los pedidos siguen sin límite.
+{
+  const f0 = self.fetch.bind(self);
+  self.fetch = (input, init = {}) => {
+    const url = String(input && input.url || input);
+    const ms = authKnown ? 0 : url.includes('/v1/accounts:lookup') ? 3000 : url.includes('securetoken.googleapis.com/v1/token') ? 3000 : 0;
+    if (!ms || init.signal) return f0(input, init);
+    const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+    return f0(input, { ...init, signal: c.signal }).finally(() => clearTimeout(t));
+  };
+}
 if (cfg && cfg.apiKey) {
   const app = initializeApp(cfg);
-  auth = getAuth(app);
+  // Sesión guardada en el teléfono. Sin el "popupRedirectResolver" al arrancar, Firebase no intenta cargar
+  // la ventana de Google (que necesita señal) antes de devolver el usuario guardado.
+  auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
   fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
-  onAuthStateChanged(auth, u => { stopData(); me = u; if (u) startData(); render(); });
+  onAuthStateChanged(auth, u => {
+    authKnown = true; stopData(); me = u;
+    try { if (u) localStorage.setItem('lastUser', u.email || u.uid); else localStorage.removeItem('lastUser'); } catch (_) { }
+    if (u) startData(); render(); setStatus();
+  });
 }
 render();
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { }));
