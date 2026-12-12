@@ -13,7 +13,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Lotes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<!-- la fuente no frena la carga: sin señal la app abre igual con la letra del sistema -->
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 /* VOICE: práctico, de campo, números grandes y claros, nada de adornos.
    IDEA: el cuaderno de márgenes del productor, con la calcomanía de la maquinaria.
@@ -65,7 +66,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:8px 6px;b
 .two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
 .seg{display:flex;gap:6px}.seg label{flex:1;margin:0;display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid var(--line);border-radius:10px;color:var(--ink);cursor:pointer}
 .seg input{position:absolute;opacity:0;width:1px}.seg input:checked+span{font-weight:600}.seg label:has(input:checked){background:var(--green);color:#fff;border-color:var(--green)}
-.status{font-size:12px;opacity:.85;white-space:nowrap}
+.status{font-size:12px;opacity:.85;white-space:nowrap}.status.off{opacity:1;background:var(--wheat);color:#1f2418;font-weight:600;padding:3px 8px;border-radius:999px}
 .empty{text-align:center;padding:28px 12px;color:var(--mute)}
 .fab{position:fixed;right:max(4vw,16px);bottom:20px;z-index:4;box-shadow:0 6px 18px #0004;border-radius:28px;min-height:52px;padding:0 20px}
 .warn{background:light-dark(#fff4d6,#3a3115);border-radius:10px;padding:10px 12px;font-size:14px}
